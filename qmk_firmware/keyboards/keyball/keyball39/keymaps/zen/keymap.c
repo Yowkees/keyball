@@ -207,7 +207,18 @@ bool is_alt_pressed_only(void) {
   return pressed_alt && pressed_alt_only;
 }
 
+// Linux では Alt+ホイールが横スクロールや履歴移動になるため、
+// ALT_OR_EN 長押し中は Alt を保留し、他キーが押されたときだけ送る
+static bool alt_hold_pending = false;
+static bool alt_hold_registered = false;
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+  if (alt_hold_pending && !alt_hold_registered && record->event.pressed &&
+      keycode != ALT_OR_EN) {
+    register_mods(MOD_BIT(KC_LALT));
+    alt_hold_registered = true;
+  }
+
   switch (keycode) {
   case KC_W:
     // ref:
@@ -224,23 +235,29 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     }
     break;
   case ALT_OR_EN:
-    if (record->event.pressed) {
-      keyball_set_scroll_mode_and_scroll_snap_mode(
-          KEYBALL_SCROLLSNAP_MODE_VERTICAL);
-    } else {
-      keyball_reset_scroll_mode_and_scroll_snap_mode();
+    if (record->tap.count) {
+      return true;
     }
 
     if (record->event.pressed) {
-      return true;
+      keyball_set_scroll_mode_and_scroll_snap_mode(
+          KEYBALL_SCROLLSNAP_MODE_VERTICAL);
+      alt_hold_pending = true;
+      return false;
     }
+
+    keyball_reset_scroll_mode_and_scroll_snap_mode();
+    alt_hold_pending = false;
 
     if (is_alt_tab_mode()) {
       layer_off(_ALT_TAB);
       unregister_code(KC_LALT);
-      return false;
     }
-    break;
+    if (alt_hold_registered) {
+      unregister_mods(MOD_BIT(KC_LALT));
+      alt_hold_registered = false;
+    }
+    return false;
   }
 
   return true;
